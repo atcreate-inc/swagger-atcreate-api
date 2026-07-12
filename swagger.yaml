@@ -2,7 +2,7 @@
 openapi: 3.0.0
 info:
   title: AtCreate API
-  version: 2.0.0
+  version: 2.1.0
   description: |
     API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
 
@@ -1293,6 +1293,201 @@ paths:
           description: "Unauthorized: Invalid or missing JWT token"
         "403":
           description: "Forbidden: User does not own this device"
+
+  /flow-totals:
+    get:
+      tags: [Readings]
+      summary: Get aggregated flow totals for one sensor
+      description: |
+        **Available on Express API only.**
+
+        Returns the total volume of water that flowed through a SINGLE flow
+        sensor on a device over a time window, aggregated in the database with a
+        single SQL `SUM`. This is the efficient replacement for reading the
+        `stats.total` value out of `/readings-fast?onlyMetadata=true`: it touches
+        only the one requested sensor port (not all six), sums the stored
+        per-message volume rows, and converts once — so a multi-year total is a
+        single fast call with **no 30-day range cap**.
+
+        Only flow sensors are supported (DEMPaddleWheel, Badgermeter220BR,
+        BadgermeterSDI); requesting a non-flow port returns 400.
+
+        **Units**
+          * `unitId` selects a volume unit: 1 = cubic feet, 2 = US gallons
+            (default), 3 = acre-feet, 65 = cubic metres, 66 = litres. Acre-feet
+            is a pure volume unit and needs no area.
+          * `unit=inches` returns DEPTH of water spread over a field and
+            **requires** `acres`: depth = totalVolume ÷ (acres × 43,560 ft²).
+
+        **Time window** — pass `from` (Unix seconds) alone for "from that time
+        to now", or `lastDays` for a rolling window (`lastDays` overrides
+        `from`/`to`). Defaults to the last 365 days. Optional
+        `groupBy=month|year` adds per-period subtotals alongside the grand total.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: port
+          description: Sensor port to total.
+          required: true
+          in: query
+          schema:
+            type: string
+            enum: [A1, A2, B1, B2, C1, C2]
+          example: A1
+        - name: from
+          description: Unix timestamp (seconds) to total from. If omitted (and no lastDays), defaults to 365 days ago.
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1609459200
+        - name: to
+          description: Unix timestamp (seconds) to total until (defaults to now).
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: lastDays
+          description: Rolling window — total the last N days up to now. Overrides from/to. -1 means "not set".
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: -1
+          example: 1095
+        - name: unitId
+          description: "Volume unit: 1=ft³, 2=US gal (default), 3=acre-ft, 65=m³, 66=L. Ignored when unit=inches."
+          required: false
+          in: query
+          schema:
+            type: integer
+            enum: [1, 2, 3, 65, 66]
+            default: 2
+        - name: unit
+          description: Set to `inches` to return depth over a field instead of a volume. Requires `acres`.
+          required: false
+          in: query
+          schema:
+            type: string
+            enum: [inches]
+        - name: acres
+          description: Field size in acres. Required when unit=inches; ignored otherwise.
+          required: false
+          in: query
+          schema:
+            type: number
+          example: 12.5
+        - name: groupBy
+          description: Return per-period subtotals in addition to the grand total.
+          required: false
+          in: query
+          schema:
+            type: string
+            enum: [month, year]
+        - name: decimalPlaces
+          description: Decimal places for returned totals (default 6).
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 6
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OK
+                  sigfoxId:
+                    type: string
+                    example: 7F6BC2
+                  port:
+                    type: string
+                    example: A1
+                  from:
+                    type: integer
+                    description: Resolved window start (Unix seconds)
+                  to:
+                    type: integer
+                    description: Resolved window end (Unix seconds)
+                  data:
+                    type: object
+                    properties:
+                      total:
+                        type: number
+                        description: Total volume — or depth in inches when unit=inches — in the requested unit.
+                        example: 63168.51
+                      unit:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                            nullable: true
+                            description: Volume unit id, or null when unit=inches.
+                            example: 2
+                          abbreviation:
+                            type: string
+                            example: USG
+                      numberOfReadings:
+                        type: integer
+                        example: 2013
+                      firstReadingAt:
+                        type: integer
+                        nullable: true
+                        description: Unix seconds of the earliest reading in range (null if none).
+                      lastReadingAt:
+                        type: integer
+                        nullable: true
+                        description: Unix seconds of the latest reading in range (null if none).
+                      method:
+                        type: string
+                        example: sum
+                      acres:
+                        type: number
+                        description: Echoed only when unit=inches.
+                        example: 12.5
+                      groupBy:
+                        type: string
+                        description: Echoed only when groupBy is set.
+                        example: month
+                      buckets:
+                        type: array
+                        description: Present only when groupBy is set; per-period subtotals.
+                        items:
+                          type: object
+                          properties:
+                            period:
+                              type: string
+                              format: date-time
+                              example: "2024-01-01T00:00:00.000Z"
+                            total:
+                              type: number
+                              example: 5123.44
+                            numberOfReadings:
+                              type: integer
+                              example: 168
+        "400":
+          description: "Invalid parameters — e.g. non-flow sensor port, invalid unitId, or missing acres when unit=inches"
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+        "404":
+          description: No device found for the given sigfoxId
+        "503":
+          description: |
+            Aggregation was cancelled or the analytics pool is busy. The body is
+            `{ "error": { "code": "QUERY_TIMEOUT" | "QUERY_CANCELLED" | "POOL_EXHAUSTED", "message": "...", "retryAfterSeconds": N } }`
+            and a `Retry-After` header is set. Retry the (idempotent) GET after the delay.
 
   /sensor-readings:
     get:

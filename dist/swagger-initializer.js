@@ -3,7 +3,8 @@ window.onload = function() {
 
   // Version registry - add new versions here (newest first)
   var versions = [
-    { label: 'v2.1.0 (Current)', file: 'swagger.yaml' },
+    { label: 'v2.2.0 (Current)', file: 'swagger.yaml' },
+    { label: 'v2.1.0', file: 'versions/v2.1.0.yaml' },
     { label: 'v2.0.0', file: 'versions/v2.0.0.yaml' },
     { label: 'v1.1.0', file: 'versions/v1.1.0.yaml' }
   ];

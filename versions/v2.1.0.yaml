@@ -1,0 +1,2682 @@
+---
+openapi: 3.0.0
+info:
+  title: AtCreate API
+  version: 2.1.0
+  description: |
+    API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
+
+    Two API servers are available:
+    - **Legacy API** (Azure Functions) — the original AtCreate API
+    - **Express API** (ioag-prod) — the newer Express-based API with additional features
+
+    Most endpoints are available on both servers. Endpoints exclusive to one server are marked accordingly.
+
+    ## Authentication
+    Most endpoints require a JWT bearer token obtained via `POST /login`. Include the token in the `Authorization` header as `Bearer <token>`.
+    The Express API (ioag-prod) also supports **Supabase authentication**. Some Express API endpoints require a Supabase JWT rather than the legacy `/login` token. Use the Supabase SDK for full Express API access.
+
+servers:
+  - url: https://atcreate-api.azurewebsites.net/api/
+    description: Legacy API (Azure Functions)
+  - url: https://ioag-prod-api.azurewebsites.net/api/
+    description: Express API (ioag-prod)
+
+tags:
+  - name: Authentication
+    description: User authentication and login
+  - name: Account
+    description: User profile management
+  - name: Devices
+    description: RIC device listing, configuration, and status
+  - name: Sensor Configuration
+    description: Sensor settings, position, depth, thresholds, and alerts
+  - name: Readings
+    description: Sensor readings, battery data, and reading visibility
+  - name: Raw Messages
+    description: Raw Sigfox message data
+  - name: Alerts
+    description: Alert management, settings, controls, and notifications
+  - name: Settings
+    description: User preferences — units, conversions, hysteresis, timezone
+  - name: Device Tracking
+    description: Device location history
+  - name: Utility
+    description: Health checks and version info
+
+components:
+  securitySchemes:
+    noAuth:
+      type: http
+      scheme: noauth
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from POST /login (Legacy API) or Supabase authentication (Express API)
+    supabaseAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase JWT token for Express API authentication
+
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          example: some-secure-password
+
+    LoginResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT bearer token for authenticated requests
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        statusCode:
+          type: integer
+
+    AccountProfile:
+      type: object
+      properties:
+        userId:
+          type: integer
+        email:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        mobileNumber:
+          type: string
+        description:
+          type: string
+        roleId:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AccountUpdateRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+          maxLength: 24
+        lastName:
+          type: string
+          maxLength: 24
+        mobileNumber:
+          type: string
+          maxLength: 24
+        description:
+          type: string
+          maxLength: 2000
+
+    Device:
+      type: object
+      properties:
+        deviceId:
+          type: integer
+        serialNumber:
+          type: string
+        sigfoxId:
+          type: string
+          description: Unique Sigfox identifier for the RIC device
+        deviceName:
+          type: string
+        coordinateNSValue:
+          type: number
+          description: GPS latitude (North/South)
+        coordinateEWValue:
+          type: number
+          description: GPS longitude (East/West)
+        coordinateZValue:
+          type: number
+          description: GPS altitude
+        firmwareVersion:
+          type: string
+        hardwareNumber:
+          type: string
+        wisolId:
+          type: string
+        siteName:
+          type: string
+        siteDescription:
+          type: string
+        locationId:
+          type: integer
+        dateCreate:
+          type: string
+          format: date-time
+        dateUpdate:
+          type: string
+          format: date-time
+
+    DeviceConfig:
+      type: object
+      properties:
+        deviceConfigId:
+          type: integer
+        deviceId:
+          type: integer
+        deviceName:
+          type: string
+        firmwareVersion:
+          type: string
+        coordinates:
+          type: string
+        frequencySettings:
+          type: object
+
+    DeviceStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [online, offline, pending]
+        lastReadingTimestamp:
+          type: integer
+          nullable: true
+        minutesSinceLastReading:
+          type: integer
+          nullable: true
+
+    SensorConfig:
+      type: object
+      properties:
+        sensorConfigId:
+          type: integer
+        deviceId:
+          type: integer
+        sensorName:
+          type: string
+        sensorProductId:
+          type: integer
+        sensorNumber:
+          type: integer
+        conversionType:
+          type: string
+        conversionScale:
+          type: number
+        conversionOffset:
+          type: number
+        unitCategoryId:
+          type: integer
+        unitId:
+          type: integer
+        dateEffect:
+          type: string
+          format: date-time
+        sensorProductName:
+          type: string
+        sensorModelName:
+          type: string
+        sensorManufacturerName:
+          type: string
+        sensorType:
+          type: string
+        description:
+          type: string
+
+    SensorThreshold:
+      type: object
+      properties:
+        lowThreshold:
+          type: number
+        highThreshold:
+          type: number
+
+    SensorAlertFlags:
+      type: object
+      properties:
+        lowAlertEnabled:
+          type: boolean
+        highAlertEnabled:
+          type: boolean
+
+    SensorPosition:
+      type: object
+      properties:
+        sensorPosition:
+          type: number
+          nullable: true
+
+    ReadingsResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        sigfoxId:
+          type: string
+        deviceId:
+          type: integer
+        limit:
+          type: integer
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        onlyMetadata:
+          type: boolean
+        data:
+          type: object
+          description: Keyed by sensor port (A1, A2, B1, B2, C1, C2, T0-T3). Each contains metadata and readings.
+          additionalProperties:
+            type: object
+            properties:
+              metadata:
+                type: object
+                properties:
+                  sensorName:
+                    type: string
+                  productName:
+                    type: string
+                  manufacturerName:
+                    type: string
+                  modelName:
+                    type: string
+                  units:
+                    type: object
+                    properties:
+                      category:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                          longName:
+                            type: string
+                          shortName:
+                            type: string
+                      measurement:
+                        type: object
+                        properties:
+                          longName:
+                            type: string
+                          shortName:
+                            type: string
+                  stats:
+                    type: object
+                    properties:
+                      numberOfReadings:
+                        type: integer
+                      min:
+                        type: number
+                      max:
+                        type: number
+                      avg:
+                        type: number
+                      total:
+                        type: number
+                  timestamps:
+                    type: object
+                    properties:
+                      start:
+                        type: integer
+                      end:
+                        type: integer
+              readings:
+                type: object
+                description: Key-value pairs where key is unix timestamp and value is the reading
+                additionalProperties:
+                  type: number
+
+    BatteryReadingsResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        sigfoxId:
+          type: string
+        deviceId:
+          type: integer
+        limit:
+          type: integer
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        data:
+          type: object
+          properties:
+            battery:
+              type: object
+              description: Key-value pairs where key is unix timestamp, value is battery level
+              additionalProperties:
+                type: number
+            power:
+              type: object
+              description: Key-value pairs where key is unix timestamp, value is power level
+              additionalProperties:
+                type: number
+
+    RawMessage:
+      type: object
+      properties:
+        MSG_RAW_ID:
+          type: integer
+        SIGFOX_ID:
+          type: string
+        SIGFOX_SNUM:
+          type: integer
+        SIGFOX_TIME:
+          type: integer
+        SIGFOX_STAT:
+          type: integer
+        MSG_CONTENT:
+          type: string
+        ERROR_CODE:
+          type: integer
+        DATE_INRECV:
+          type: string
+          format: date-time
+        DATE_CREATE:
+          type: string
+          format: date-time
+        DATE_UPDATE:
+          type: string
+          format: date-time
+
+    RawMessagesResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        sigfoxId:
+          type: string
+        numberOfMessagesReturned:
+          type: integer
+        messagesRemaining:
+          type: integer
+        totalMessages:
+          type: integer
+        firstSigfoxSnum:
+          type: integer
+        lastSigfoxSnum:
+          type: integer
+        limit:
+          type: integer
+        daysSinceLastReading:
+          type: integer
+          description: Number of days since the last reading
+        to:
+          type: string
+          format: date-time
+        from:
+          type: string
+          format: date-time
+        next:
+          type: string
+          nullable: true
+          description: URL for the next page of results
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawMessage'
+
+    Alert:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        alertType:
+          type: string
+        smsContact:
+          type: string
+        smsMessage:
+          type: string
+        smsTotalAttempts:
+          type: integer
+        smsAttemptsRemaining:
+          type: integer
+        smsLastAttempt:
+          type: string
+          format: date-time
+        smsAttemptDelayInMinutes:
+          type: integer
+        emailContact:
+          type: string
+        emailMessage:
+          type: string
+        emailTotalAttempts:
+          type: integer
+        emailAttemptsRemaining:
+          type: integer
+        emailLastAttempt:
+          type: string
+          format: date-time
+        emailAttemptDelayInMinutes:
+          type: integer
+
+    AlertSetting:
+      type: object
+      properties:
+        id:
+          type: integer
+        deviceId:
+          type: integer
+        alertType:
+          type: string
+        contactType:
+          type: string
+        itemOrder:
+          type: integer
+        enabled:
+          type: boolean
+        contact:
+          type: string
+        message:
+          type: string
+        totalAttempts:
+          type: integer
+        retryDelay:
+          type: integer
+
+    AlertControl:
+      type: object
+      properties:
+        alertType:
+          type: string
+        enabled:
+          type: boolean
+
+    AlertNotification:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        alertId:
+          type: integer
+        contact:
+          type: string
+        attempts:
+          type: integer
+        smsMessage:
+          type: string
+          nullable: true
+        emailMessage:
+          type: string
+          nullable: true
+
+    DeviceTrackingEntry:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date-time
+        created:
+          type: integer
+          description: Epoch timestamp in seconds
+        latitude:
+          type: number
+        longitude:
+          type: number
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ============================================================
+  # Authentication
+  # ============================================================
+  /login:
+    post:
+      tags: [Authentication]
+      summary: Login
+      description: |
+        Authenticate with email and password to receive a JWT bearer token.
+        The returned `access_token` must be included in the `Authorization` header as `Bearer <token>` for all protected endpoints.
+        After 5 failed login attempts, the account is locked for 5 minutes.
+        On the Legacy API, this endpoint issues a JWT token directly. On the Express API (ioag-prod), this is a legacy compatibility endpoint. The Express API primarily uses Supabase authentication — some endpoints may require a Supabase JWT token obtained through the Supabase SDK.
+      security:
+        - noAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        "200":
+          description: Successful authentication
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        "401":
+          description: Invalid email or password
+        "429":
+          description: Account locked due to too many failed attempts
+
+  # ============================================================
+  # Account
+  # ============================================================
+  /accounts:
+    get:
+      tags: [Account]
+      summary: Get user profile
+      description: |
+        Retrieve the authenticated user's profile information including name, email, mobile number, and description.
+        Note: On the Legacy API, this endpoint may return a simplified response.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/AccountProfile'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Account]
+      summary: Update user profile
+      description: Update the authenticated user's profile fields. All fields are optional — only provided fields are updated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdateRequest'
+            example:
+              firstName: John
+              lastName: Doe
+              mobileNumber: "+14165551234"
+      responses:
+        "200":
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/AccountProfile'
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Devices
+  # ============================================================
+  /devices:
+    get:
+      tags: [Devices]
+      summary: Get devices
+      description: |
+        Retrieves all RIC devices associated with the authenticated account.
+        Each device has a unique `sigfoxId` used as an identifier with other endpoints.
+      parameters:
+        - name: formatted
+          description: Return response in a formatted style with human-readable field names
+          required: false
+          in: query
+          schema:
+            type: boolean
+          example: true
+        - name: withConfigs
+          description: Include device configuration data in the response
+          required: false
+          in: query
+          schema:
+            type: boolean
+          example: true
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Device'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /device-configs:
+    get:
+      tags: [Devices]
+      summary: Get device configurations
+      description: |
+        Retrieves configuration information for a RIC device. RIC devices are typically configured in the field using the Ricster iOS App.
+        Configuration data is transmitted to the backend on RIC reboot.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+        - name: all
+          description: Return all current and past configurations (not just the latest)
+          required: false
+          in: query
+          schema:
+            type: boolean
+          example: true
+        - name: formatted
+          description: Return response with human-readable field names
+          required: false
+          in: query
+          schema:
+            type: boolean
+          example: true
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceConfig'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /devices-status:
+    get:
+      tags: [Devices]
+      summary: Get device status
+      description: |
+        Check the online/offline status of one or more devices based on how recently they transmitted data.
+        A device is considered "online" if it has sent a reading within the threshold period.
+
+        **Available on Express API only.**
+      servers:
+        - url: https://ioag-prod-api.azurewebsites.net/api/
+          description: Express API (ioag-prod)
+      parameters:
+        - name: deviceIds
+          description: Comma-separated list of device IDs to check
+          required: true
+          in: query
+          schema:
+            type: string
+          example: "1,2,3"
+        - name: thresholdMinutes
+          description: Number of minutes to consider a device online (default 360 = 6 hours)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 360
+          example: 360
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  statuses:
+                    type: object
+                    additionalProperties:
+                      $ref: '#/components/schemas/DeviceStatus'
+                  thresholdMinutes:
+                    type: integer
+                  timestamp:
+                    type: integer
+              example:
+                statuses:
+                  "1":
+                    status: online
+                    lastReadingTimestamp: 1647035926
+                    minutesSinceLastReading: 15
+                  "2":
+                    status: offline
+                    lastReadingTimestamp: 1647000000
+                    minutesSinceLastReading: 800
+                thresholdMinutes: 360
+                timestamp: 1647036826
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Sensor Configuration
+  # ============================================================
+  /sensor-configs:
+    get:
+      tags: [Sensor Configuration]
+      summary: Get sensor configurations
+      description: |
+        Retrieve sensor configuration for a RIC device. Returns config for each sensor port (A1, A2, B1, B2, C1, C2) including
+        sensor product info, conversion settings, and unit assignments.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+        - name: showAllSensors
+          description: Show all 6 sensor ports even if not configured
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+          example: true
+        - name: timestamp
+          description: Unix timestamp to retrieve config effective at that time (defaults to current time)
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1647035926
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sigfoxId:
+                    type: string
+                  showAllSensors:
+                    type: boolean
+                  timestamp:
+                    type: integer
+                  data:
+                    type: object
+                    description: Keyed by sensor port (A1, A2, B1, B2, C1, C2)
+                    additionalProperties:
+                      $ref: '#/components/schemas/SensorConfig'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /sensor-depth:
+    get:
+      tags: [Sensor Configuration]
+      summary: Get sensor depth
+      description: |
+        Retrieve the sensor depth (conversion offset) for a specific sensor on a RIC device.
+        RICs support up to 6 sensors, identified by `sensorId` (1 through 6).
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+        - name: sensorId
+          description: "Sensor number (1-6). Maps to ports: 1=A1, 2=A2, 3=B1, 4=B2, 5=C1, 6=C2."
+          required: false
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+          example: 1
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sigfoxId:
+                    type: string
+                  sensorDepth:
+                    type: number
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /sensor-position:
+    get:
+      tags: [Sensor Configuration]
+      summary: Get sensor position
+      description: Retrieve the position setting for a specific sensor on a device.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+        - name: sensorId
+          description: "Sensor number (1-6)."
+          required: true
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+          example: 1
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensorPosition'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+    post:
+      tags: [Sensor Configuration]
+      summary: Set sensor position
+      description: Update the position setting for a specific sensor on a device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - sensorId
+                - sensorPosition
+              properties:
+                deviceId:
+                  type: integer
+                  description: Device ID
+                sensorId:
+                  type: integer
+                  description: "Sensor number (1-6)"
+                  minimum: 1
+                  maximum: 6
+                sensorPosition:
+                  type: number
+                  description: Position value
+            example:
+              deviceId: 123
+              sensorId: 1
+              sensorPosition: 2.5
+      responses:
+        "200":
+          description: Position updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /sensor-thresholds:
+    get:
+      tags: [Sensor Configuration]
+      summary: Get sensor thresholds
+      description: Retrieve the low and high alert threshold values for a specific sensor.
+      parameters:
+        - name: deviceId
+          description: Device ID
+          required: true
+          in: query
+          schema:
+            type: integer
+          example: 123
+        - name: sensorId
+          description: "Sensor number (1-6)"
+          required: true
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+          example: 1
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensorThreshold'
+              example:
+                lowThreshold: -10.0
+                highThreshold: 45.0
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Sensor Configuration]
+      summary: Set sensor thresholds
+      description: Update the low and/or high alert threshold values for a specific sensor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - sensorId
+              properties:
+                deviceId:
+                  type: integer
+                sensorId:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                lowThreshold:
+                  type: number
+                highThreshold:
+                  type: number
+            example:
+              deviceId: 123
+              sensorId: 1
+              lowThreshold: -10.0
+              highThreshold: 45.0
+      responses:
+        "200":
+          description: Thresholds updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /sensor-alerts:
+    get:
+      tags: [Sensor Configuration]
+      summary: Get sensor alert flags
+      description: Retrieve whether low and high alerts are enabled for a specific sensor.
+      parameters:
+        - name: deviceId
+          description: Device ID
+          required: true
+          in: query
+          schema:
+            type: integer
+          example: 123
+        - name: sensorId
+          description: "Sensor number (1-6)"
+          required: true
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+          example: 1
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensorAlertFlags'
+              example:
+                lowAlertEnabled: true
+                highAlertEnabled: false
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Sensor Configuration]
+      summary: Set sensor alert flags
+      description: Enable or disable low and/or high alerts for a specific sensor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - sensorId
+              properties:
+                deviceId:
+                  type: integer
+                sensorId:
+                  type: integer
+                  minimum: 1
+                  maximum: 6
+                enableLowAlert:
+                  type: boolean
+                enableHighAlert:
+                  type: boolean
+            example:
+              deviceId: 123
+              sensorId: 1
+              enableLowAlert: true
+              enableHighAlert: true
+      responses:
+        "200":
+          description: Alert flags updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Readings
+  # ============================================================
+  /readings-fast:
+    get:
+      tags: [Readings]
+      summary: Get sensor readings (fast)
+      description: |
+        Retrieves sensor readings with metadata for a RIC device. This is the preferred endpoint for fetching readings
+        as it is optimized for performance. Data is returned as key-value pairs where the key is a unix timestamp
+        and the value is the sensor reading.
+
+        Supports unit conversion via query parameters (e.g., `A1-unitId=5` to convert sensor A1 to a specific unit).
+
+        Use `from` and `to` timestamps for pagination. Recommended `limit` is 5000 or lower for fast responses.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: from
+          description: Unix timestamp to retrieve readings from
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1647035926
+        - name: to
+          description: Unix timestamp to retrieve readings until
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          description: Maximum number of readings to return (default 5000)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 5000
+          example: 5000
+        - name: lastDays
+          description: Number of days back to retrieve readings (-1 for all)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: -1
+        - name: onlyMetadata
+          description: Return only metadata (stats, units) without reading values
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: csv
+          description: Return data as CSV file download instead of JSON
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: decimalPlaces
+          description: Number of decimal places for reading values
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 15
+        - name: useStoredSettings
+          description: Use the user's stored unit settings for conversion
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: getAllData
+          description: Retrieve all available data ignoring limit
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingsResponse'
+            text/csv:
+              schema:
+                type: string
+                description: CSV file with sensor readings
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /readings:
+    get:
+      tags: [Readings]
+      summary: Get sensor readings
+      description: |
+        Retrieves sensor readings with full metadata. Similar to `/readings-fast` but with additional conversion options.
+        For better performance, prefer `/readings-fast`.
+
+        Supports per-sensor unit conversion via query parameters like `A1-unitId`, `A2-unitId`, etc.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: from
+          description: Unix timestamp to retrieve readings from
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1647035926
+        - name: to
+          description: Unix timestamp to retrieve readings until
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          description: Maximum number of readings to return (default 10000). Keep to 1000 or lower for fast responses.
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 10000
+          example: 1000
+        - name: lastDays
+          description: Number of days back to retrieve readings (-1 for all)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: -1
+        - name: onlyMetadata
+          description: Return only metadata without reading values
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: csv
+          description: Return data as CSV file download
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: decimalPlaces
+          description: Number of decimal places for reading values
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 15
+        - name: useStoredSettings
+          description: Use the user's stored unit settings for conversion
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingsResponse'
+            text/csv:
+              schema:
+                type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /flow-totals:
+    get:
+      tags: [Readings]
+      summary: Get aggregated flow totals for one sensor
+      description: |
+        **Available on Express API only.**
+
+        Returns the total volume of water that flowed through a SINGLE flow
+        sensor on a device over a time window, aggregated in the database with a
+        single SQL `SUM`. This is the efficient replacement for reading the
+        `stats.total` value out of `/readings-fast?onlyMetadata=true`: it touches
+        only the one requested sensor port (not all six), sums the stored
+        per-message volume rows, and converts once — so a multi-year total is a
+        single fast call with **no 30-day range cap**.
+
+        Only flow sensors are supported (DEMPaddleWheel, Badgermeter220BR,
+        BadgermeterSDI); requesting a non-flow port returns 400.
+
+        **Units**
+          * `unitId` selects a volume unit: 1 = cubic feet, 2 = US gallons
+            (default), 3 = acre-feet, 65 = cubic metres, 66 = litres. Acre-feet
+            is a pure volume unit and needs no area.
+          * `unit=inches` returns DEPTH of water spread over a field and
+            **requires** `acres`: depth = totalVolume ÷ (acres × 43,560 ft²).
+
+        **Time window** — pass `from` (Unix seconds) alone for "from that time
+        to now", or `lastDays` for a rolling window (`lastDays` overrides
+        `from`/`to`). Defaults to the last 365 days. Optional
+        `groupBy=month|year` adds per-period subtotals alongside the grand total.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: port
+          description: Sensor port to total.
+          required: true
+          in: query
+          schema:
+            type: string
+            enum: [A1, A2, B1, B2, C1, C2]
+          example: A1
+        - name: from
+          description: Unix timestamp (seconds) to total from. If omitted (and no lastDays), defaults to 365 days ago.
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1609459200
+        - name: to
+          description: Unix timestamp (seconds) to total until (defaults to now).
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: lastDays
+          description: Rolling window — total the last N days up to now. Overrides from/to. -1 means "not set".
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: -1
+          example: 1095
+        - name: unitId
+          description: "Volume unit: 1=ft³, 2=US gal (default), 3=acre-ft, 65=m³, 66=L. Ignored when unit=inches."
+          required: false
+          in: query
+          schema:
+            type: integer
+            enum: [1, 2, 3, 65, 66]
+            default: 2
+        - name: unit
+          description: Set to `inches` to return depth over a field instead of a volume. Requires `acres`.
+          required: false
+          in: query
+          schema:
+            type: string
+            enum: [inches]
+        - name: acres
+          description: Field size in acres. Required when unit=inches; ignored otherwise.
+          required: false
+          in: query
+          schema:
+            type: number
+          example: 12.5
+        - name: groupBy
+          description: Return per-period subtotals in addition to the grand total.
+          required: false
+          in: query
+          schema:
+            type: string
+            enum: [month, year]
+        - name: decimalPlaces
+          description: Decimal places for returned totals (default 6).
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 6
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: OK
+                  sigfoxId:
+                    type: string
+                    example: 7F6BC2
+                  port:
+                    type: string
+                    example: A1
+                  from:
+                    type: integer
+                    description: Resolved window start (Unix seconds)
+                  to:
+                    type: integer
+                    description: Resolved window end (Unix seconds)
+                  data:
+                    type: object
+                    properties:
+                      total:
+                        type: number
+                        description: Total volume — or depth in inches when unit=inches — in the requested unit.
+                        example: 63168.51
+                      unit:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                            nullable: true
+                            description: Volume unit id, or null when unit=inches.
+                            example: 2
+                          abbreviation:
+                            type: string
+                            example: USG
+                      numberOfReadings:
+                        type: integer
+                        example: 2013
+                      firstReadingAt:
+                        type: integer
+                        nullable: true
+                        description: Unix seconds of the earliest reading in range (null if none).
+                      lastReadingAt:
+                        type: integer
+                        nullable: true
+                        description: Unix seconds of the latest reading in range (null if none).
+                      method:
+                        type: string
+                        example: sum
+                      acres:
+                        type: number
+                        description: Echoed only when unit=inches.
+                        example: 12.5
+                      groupBy:
+                        type: string
+                        description: Echoed only when groupBy is set.
+                        example: month
+                      buckets:
+                        type: array
+                        description: Present only when groupBy is set; per-period subtotals.
+                        items:
+                          type: object
+                          properties:
+                            period:
+                              type: string
+                              format: date-time
+                              example: "2024-01-01T00:00:00.000Z"
+                            total:
+                              type: number
+                              example: 5123.44
+                            numberOfReadings:
+                              type: integer
+                              example: 168
+        "400":
+          description: "Invalid parameters — e.g. non-flow sensor port, invalid unitId, or missing acres when unit=inches"
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+        "404":
+          description: No device found for the given sigfoxId
+        "503":
+          description: |
+            Aggregation was cancelled or the analytics pool is busy. The body is
+            `{ "error": { "code": "QUERY_TIMEOUT" | "QUERY_CANCELLED" | "POOL_EXHAUSTED", "message": "...", "retryAfterSeconds": N } }`
+            and a `Retry-After` header is set. Retry the (idempotent) GET after the delay.
+
+  /sensor-readings:
+    get:
+      tags: [Readings]
+      summary: Get raw sensor readings
+      description: |
+        Retrieves processed sensor readings decoded from raw Sigfox messages.
+        Returns readings as an array with decoded values. Use `fromTimestamp` for pagination.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: fromTimestamp
+          description: Unix timestamp to start reading from (for pagination)
+          required: false
+          in: query
+          schema:
+            type: integer
+          example: 1647035926
+        - name: fromSigfoxSnum
+          description: Sigfox sequence number to start from
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          description: Maximum number of readings to return (default 1000)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 1000
+          example: 1000
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json: {}
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /battery-readings:
+    get:
+      tags: [Readings]
+      summary: Get battery readings
+      description: |
+        Retrieves battery voltage and power readings for a RIC device.
+        Data is returned as key-value pairs where the key is a unix timestamp.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: from
+          description: Unix timestamp to retrieve readings from
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: to
+          description: Unix timestamp to retrieve readings until
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: lastDays
+          description: Number of days back to retrieve readings (-1 for all)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: -1
+        - name: limit
+          description: Maximum number of readings to return (default 5000)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 5000
+          example: 5000
+        - name: useStoredSettings
+          description: Use the user's stored unit settings
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatteryReadingsResponse'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /hide-readings:
+    post:
+      tags: [Readings]
+      summary: Hide sensor readings
+      description: |
+        Mark sensor readings as hidden within a specified time range.
+        Hidden readings are excluded from normal reading queries. Use `POST /unhide-readings` to reveal them.
+        Optionally target a specific sensor port.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sigfoxId
+                - from
+                - to
+              properties:
+                sigfoxId:
+                  type: string
+                  description: "RIC's Sigfox ID"
+                from:
+                  type: integer
+                  description: Unix timestamp — start of range to hide
+                to:
+                  type: integer
+                  description: Unix timestamp — end of range to hide
+                sensorPort:
+                  type: string
+                  description: "Optional sensor port to target (A1, A2, B1, B2, C1, C2)"
+                  enum: [A1, A2, B1, B2, C1, C2]
+            example:
+              sigfoxId: 7F6BC2
+              from: 1647000000
+              to: 1647035926
+      responses:
+        "200":
+          description: Readings hidden
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  sigfoxId:
+                    type: string
+                  deviceId:
+                    type: integer
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /unhide-readings:
+    post:
+      tags: [Readings]
+      summary: Unhide sensor readings
+      description: |
+        Reveal previously hidden sensor readings. If `from` and `to` are omitted, all hidden readings for the device are unhidden.
+        Optionally target a specific sensor port.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sigfoxId
+              properties:
+                sigfoxId:
+                  type: string
+                  description: "RIC's Sigfox ID"
+                from:
+                  type: integer
+                  description: Unix timestamp — start of range (optional)
+                to:
+                  type: integer
+                  description: Unix timestamp — end of range (optional)
+                sensorPort:
+                  type: string
+                  description: "Optional sensor port to target"
+                  enum: [A1, A2, B1, B2, C1, C2]
+            example:
+              sigfoxId: 7F6BC2
+      responses:
+        "200":
+          description: Readings unhidden
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  sigfoxId:
+                    type: string
+                  deviceId:
+                    type: integer
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  # ============================================================
+  # Raw Messages
+  # ============================================================
+  /raw-messages:
+    get:
+      tags: [Raw Messages]
+      summary: Get raw Sigfox messages
+      description: |
+        Retrieve raw Sigfox messages for a device. Messages can be filtered by type and time range.
+        Supports pagination via the `next` URL in the response.
+
+        **Message types:** `04`, `05`, `06` (readings), `07`-`0B` (sensor configs), `0C` (device config).
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID"
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: from
+          description: Unix timestamp — start of time range
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: to
+          description: Unix timestamp — end of time range
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: order
+          description: Sort order by timestamp
+          required: false
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc, ASC, DESC]
+            default: ASC
+        - name: limit
+          description: Maximum number of messages to return (default 10)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 10
+          example: 50
+        - name: messageTypes
+          description: "Comma-separated hex message type codes to filter (e.g., '05,06'). Valid types: 04, 05, 06, 07, 08, 09, 0A, 0B, 0C."
+          required: false
+          in: query
+          schema:
+            type: string
+          example: "05,06"
+        - name: daysSinceLastReading
+          description: Only return messages from the last N days
+          required: false
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawMessagesResponse'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /raw-messages-configs:
+    get:
+      tags: [Raw Messages]
+      summary: Get raw config messages
+      description: |
+        Retrieve raw Sigfox configuration messages for a device.
+        Can filter to device config messages (type `0C`), sensor config messages (types `07`-`0B`), or both.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID"
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+        - name: deviceConfigs
+          description: Include device configuration messages
+          required: false
+          in: query
+          schema:
+            type: boolean
+        - name: sensorConfigs
+          description: Include sensor configuration messages
+          required: false
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sigfoxId:
+                    type: string
+                  numberOfMessagesReturned:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RawMessage'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /raw-messages-readings:
+    get:
+      tags: [Raw Messages]
+      summary: Get raw reading messages
+      description: |
+        Retrieve processed sensor readings decoded from raw Sigfox messages.
+        Includes config context messages needed for decoding.
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID"
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F6BC2
+        - name: from
+          description: Unix timestamp — start of time range
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: to
+          description: Unix timestamp — end of time range
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          description: Maximum number of messages to return (default 10)
+          required: false
+          in: query
+          schema:
+            type: integer
+            default: 10
+          example: 50
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  sigfoxId:
+                    type: string
+                  numberOfMessagesReturned:
+                    type: integer
+                  messagesRemaining:
+                    type: integer
+                  totalMessages:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RawMessage'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  # ============================================================
+  # Alerts
+  # ============================================================
+  /alerts:
+    get:
+      tags: [Alerts]
+      summary: Get alerts
+      description: |
+        Retrieve alerts for the authenticated user, optionally filtered by type and active status.
+        Note: This endpoint depends on the alerts database table which may not be available on all server instances.
+      parameters:
+        - name: id
+          description: Specific alert ID to retrieve
+          required: false
+          in: query
+          schema:
+            type: integer
+        - name: alertType
+          description: Filter by alert type
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: active
+          description: Filter by active status
+          required: false
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+        "400":
+          description: "Bad request or alerts table not available"
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Alerts]
+      summary: Create alert
+      description: Create a new alert with SMS and/or email notification settings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - alertType
+                - smsContact
+                - smsMessage
+                - smsTotalAttempts
+                - smsAttemptsRemaining
+                - smsLastAttempt
+                - smsAttemptDelayInMinutes
+                - emailContact
+                - emailMessage
+                - emailTotalAttempts
+                - emailAttemptsRemaining
+                - emailLastAttempt
+                - emailAttemptDelayInMinutes
+              properties:
+                alertType:
+                  type: string
+                smsContact:
+                  type: string
+                smsMessage:
+                  type: string
+                smsTotalAttempts:
+                  type: integer
+                smsAttemptsRemaining:
+                  type: integer
+                smsLastAttempt:
+                  type: string
+                  format: date-time
+                smsAttemptDelayInMinutes:
+                  type: integer
+                emailContact:
+                  type: string
+                emailMessage:
+                  type: string
+                emailTotalAttempts:
+                  type: integer
+                emailAttemptsRemaining:
+                  type: integer
+                emailLastAttempt:
+                  type: string
+                  format: date-time
+                emailAttemptDelayInMinutes:
+                  type: integer
+      responses:
+        "200":
+          description: Alert created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    patch:
+      tags: [Alerts]
+      summary: Update alert attempts
+      description: Update the remaining SMS and/or email attempt counts for an alert.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: integer
+                  description: Alert ID
+                smsAttemptsRemaining:
+                  type: integer
+                emailAttemptsRemaining:
+                  type: integer
+            example:
+              id: 1
+              smsAttemptsRemaining: 3
+      responses:
+        "200":
+          description: Alert updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /alert-settings:
+    get:
+      tags: [Alerts]
+      summary: Get alert settings
+      description: Retrieve alert notification settings, optionally filtered by device or alert type.
+      parameters:
+        - name: alertType
+          description: Filter by alert type
+          required: false
+          in: query
+          schema:
+            type: string
+        - name: deviceId
+          description: Filter by device ID
+          required: false
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertSetting'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Alerts]
+      summary: Create alert setting
+      description: Create a new alert notification setting for a device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - alertType
+                - contactType
+                - itemOrder
+                - enabled
+                - contact
+              properties:
+                deviceId:
+                  type: integer
+                alertType:
+                  type: string
+                contactType:
+                  type: string
+                itemOrder:
+                  type: integer
+                enabled:
+                  type: boolean
+                contact:
+                  type: string
+                message:
+                  type: string
+                totalAttempts:
+                  type: integer
+                retryDelay:
+                  type: integer
+            example:
+              deviceId: 123
+              alertType: temperature
+              contactType: email
+              itemOrder: 1
+              enabled: true
+              contact: user@example.com
+              message: "Temperature alert triggered"
+              totalAttempts: 3
+              retryDelay: 5
+      responses:
+        "200":
+          description: Alert setting created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    patch:
+      tags: [Alerts]
+      summary: Update alert setting
+      description: Update an existing alert notification setting. Only provided fields are updated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - id
+              properties:
+                id:
+                  type: integer
+                  description: Alert setting ID
+                contact:
+                  type: string
+                enabled:
+                  type: boolean
+                message:
+                  type: string
+                totalAttempts:
+                  type: integer
+                retryDelay:
+                  type: integer
+            example:
+              id: 1
+              enabled: false
+      responses:
+        "200":
+          description: Alert setting updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /alert-controls:
+    get:
+      tags: [Alerts]
+      summary: Get alert controls
+      description: Retrieve the user's alert control settings — which alert types are enabled/disabled.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertControl'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Alerts]
+      summary: Update alert controls
+      description: Enable or disable a specific alert type for the authenticated user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - alertType
+                - enabled
+              properties:
+                alertType:
+                  type: string
+                enabled:
+                  type: boolean
+            example:
+              alertType: temperature
+              enabled: true
+      responses:
+        "200":
+          description: Alert control updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /alert-notifications:
+    get:
+      tags: [Alerts]
+      summary: Get alert notifications
+      description: |
+        Retrieve alert notification records, optionally filtered by alert ID.
+        Note: This endpoint depends on the alerts database table which may not be available on all server instances.
+      parameters:
+        - name: alertId
+          description: Filter by alert ID
+          required: false
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AlertNotification'
+        "400":
+          description: "Bad request or alerts table not available"
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Settings
+  # ============================================================
+  /hysteresis:
+    get:
+      tags: [Settings]
+      summary: Get hysteresis setting
+      description: Retrieve the user's hysteresis value used for alert threshold calculations.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hysteresis:
+                    oneOf:
+                      - type: number
+                      - type: string
+                    description: Hysteresis value (may be returned as string on Legacy API)
+              example:
+                hysteresis: 2.0
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Settings]
+      summary: Set hysteresis
+      description: Update the user's hysteresis value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - hysteresis
+              properties:
+                hysteresis:
+                  type: number
+            example:
+              hysteresis: 2.0
+      responses:
+        "200":
+          description: Hysteresis updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /units:
+    get:
+      tags: [Settings]
+      summary: Get all units
+      description: |
+        Retrieve all available measurement units organized by category (e.g., Temperature, Pressure, Length).
+        Each unit includes short/long names and conversion formulas.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    description: Keyed by category name
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          unitCategoryId:
+                            type: integer
+                          unitId:
+                            type: integer
+                          shortName:
+                            type: string
+                          longName:
+                            type: string
+                          formula:
+                            type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /unit-conversions:
+    get:
+      tags: [Settings]
+      summary: Get unit conversions
+      description: |
+        Retrieve all available unit conversions with formulas, abbreviations, and metadata.
+        Organized by unit category ID.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      conversions:
+                        type: object
+                        description: Keyed by unit category ID
+                        additionalProperties:
+                          type: object
+                          properties:
+                            metadata:
+                              type: object
+                              properties:
+                                unitCategoryId:
+                                  type: integer
+                                baseUnitId:
+                                  type: integer
+                                shortName:
+                                  type: string
+                                longName:
+                                  type: string
+                            available:
+                              type: object
+                              description: Available units keyed by unit ID
+                              additionalProperties:
+                                type: string
+                            abbreviations:
+                              type: object
+                              additionalProperties:
+                                type: string
+                            formulas:
+                              type: object
+                              additionalProperties:
+                                type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /user-unit-settings:
+    get:
+      tags: [Settings]
+      summary: Get user unit preferences
+      description: |
+        Retrieve the user's preferred units and precision for each measurement category.
+        Also returns available selections and a dictionary mapping category IDs to names.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      userUnitSettings:
+                        type: object
+                        description: Keyed by unit category ID
+                        additionalProperties:
+                          type: object
+                          properties:
+                            unitId:
+                              type: integer
+                            precision:
+                              type: integer
+                      selections:
+                        type: object
+                        description: Available unit options per category
+                        additionalProperties:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              unitId:
+                                type: integer
+                              shortName:
+                                type: string
+                              longName:
+                                type: string
+                              formula:
+                                type: string
+                      dictionary:
+                        type: object
+                        description: Category ID to name mapping
+                        additionalProperties:
+                          type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Settings]
+      summary: Update user unit preferences
+      description: |
+        Update the user's preferred units and precision for one or more measurement categories.
+        Only provided categories are updated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - userUnitSettings
+              properties:
+                userUnitSettings:
+                  type: object
+                  description: Keyed by unit category ID
+                  additionalProperties:
+                    type: object
+                    required:
+                      - unitId
+                      - precision
+                    properties:
+                      unitId:
+                        type: integer
+                      precision:
+                        type: integer
+            example:
+              userUnitSettings:
+                "1":
+                  unitId: 2
+                  precision: 2
+      responses:
+        "200":
+          description: Settings updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      requested:
+                        type: object
+                      changed:
+                        type: object
+                      current:
+                        type: object
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /timezone:
+    get:
+      tags: [Settings]
+      summary: Get timezone
+      description: Retrieve the user's timezone setting.
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  timezone:
+                    type: string
+              example:
+                timezone: America/Toronto
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Device Tracking
+  # ============================================================
+  /device-tracking:
+    get:
+      tags: [Device Tracking]
+      summary: Get device location history
+      description: Retrieve the location tracking history for a specific device.
+      parameters:
+        - name: deviceId
+          description: Device ID
+          required: true
+          in: query
+          schema:
+            type: integer
+          example: 123
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceTrackingEntry'
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+    post:
+      tags: [Device Tracking]
+      summary: Record device location
+      description: Add a new location tracking entry for a device with latitude and longitude coordinates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - latitude
+                - longitude
+              properties:
+                deviceId:
+                  type: integer
+                latitude:
+                  type: number
+                  description: GPS latitude coordinate
+                longitude:
+                  type: number
+                  description: GPS longitude coordinate
+            example:
+              deviceId: 123
+              latitude: 43.6532
+              longitude: -79.3832
+      responses:
+        "200":
+          description: Location recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  # ============================================================
+  # Utility
+  # ============================================================
+  /healthcheck:
+    get:
+      tags: [Utility]
+      summary: Healthcheck
+      description: Check if the API is healthy and operational. Useful for verifying connectivity. No authentication required.
+      security:
+        - noAuth: []
+      responses:
+        "200":
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  date:
+                    type: string
+                    format: date-time
+              example:
+                message: Ok
+                date: "2024-01-15T12:00:00.000Z"
+
+  /healthcheck-protected:
+    get:
+      tags: [Utility]
+      summary: Protected healthcheck
+      description: |
+        Authenticated health check that also returns the JWT claims from the bearer token.
+        Useful for verifying both connectivity and authentication.
+      responses:
+        "200":
+          description: API is healthy and token is valid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  date:
+                    type: string
+                    format: date-time
+                  claims:
+                    type: object
+                    properties:
+                      userId:
+                        type: integer
+                      accountId:
+                        type: integer
+                      email:
+                        type: string
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+
+  /version:
+    get:
+      tags: [Utility]
+      summary: Get API version
+      description: |
+        Returns the API version and git commit hash. No authentication required.
+
+        **Available on Express API only.**
+      servers:
+        - url: https://ioag-prod-api.azurewebsites.net/api/
+          description: Express API (ioag-prod)
+      security:
+        - noAuth: []
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                  gitHash:
+                    type: string
+              example:
+                version: 1.0.0
+                gitHash: abc1234

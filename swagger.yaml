@@ -2,7 +2,7 @@
 openapi: 3.0.0
 info:
   title: AtCreate API
-  version: 2.2.0
+  version: 2.2.1
   description: |
     API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
 
@@ -1984,16 +1984,28 @@ paths:
       description: |
         **Available on Express API only.**
 
-        Returns the total volume of water that flowed through a SINGLE flow
-        sensor on a device over a time window, aggregated in the database with a
-        single SQL `SUM`. This is the efficient replacement for reading the
-        `stats.total` value out of `/readings-fast?onlyMetadata=true`: it touches
-        only the one requested sensor port (not all six), sums the stored
-        per-message volume rows, and converts once — so a multi-year total is a
-        single fast call with **no 30-day range cap**.
+        Returns the total volume of water that flowed through a device's flow
+        sensor(s) over a time window, aggregated in the database with a single
+        SQL `SUM`. This is the efficient replacement for reading the
+        `stats.total` value out of `/readings-fast?onlyMetadata=true`: it sums
+        the stored per-message volume rows and converts once — so a multi-year
+        total is a single fast call with **no 30-day range cap**.
+
+        **`sigfoxId` is the only required parameter.**
+
+        `port` is optional and decides the shape of the answer:
+
+        * **`port` given** — totals that one sensor. Response is the
+          single-port shape, with `port` echoed back.
+        * **`port` omitted** — totals *every* flow sensor configured on the
+          device. `data.total` is the combined volume across those ports,
+          `data.ports[]` breaks it down per port, and the top-level `port` is
+          `null`. Summing across ports is well defined because every port is
+          totalled in base m³ before the display conversion is applied.
 
         Only flow sensors are supported (DEMPaddleWheel, Badgermeter220BR,
-        BadgermeterSDI); requesting a non-flow port returns 400.
+        BadgermeterSDI). Requesting a non-flow port returns 400; when `port` is
+        omitted, non-flow ports are simply skipped.
 
         **Units**
           * `unitId` selects a volume unit: 1 = cubic feet, 2 = US gallons
@@ -2004,8 +2016,14 @@ paths:
 
         **Time window** — pass `from` (Unix seconds) alone for "from that time
         to now", or `lastDays` for a rolling window (`lastDays` overrides
-        `from`/`to`). Defaults to the last 365 days. Optional
+        `from`/`to`). Defaults to the last **28 days**. Optional
         `groupBy=month|year` adds per-period subtotals alongside the grand total.
+
+        `data.duration` reports how long the totalled window was, as both exact
+        totals and a days/hours/minutes/seconds breakdown. It describes the
+        **requested window**, not the span between the first and last reading in
+        it — which is what makes it the honest denominator for an average rate
+        over the period.
       parameters:
         - name: sigfoxId
           description: "RIC's Sigfox ID. Obtain from `GET /devices`."
@@ -2015,15 +2033,18 @@ paths:
             type: string
           example: 7F6BC2
         - name: port
-          description: Sensor port to total.
-          required: true
+          description: >-
+            Sensor port to total. Omit to total every flow port configured on the
+            device, which adds `data.ports[]` to the response and sets the
+            top-level `port` to null.
+          required: false
           in: query
           schema:
             type: string
             enum: [A1, A2, B1, B2, C1, C2]
           example: A1
         - name: from
-          description: Unix timestamp (seconds) to total from. If omitted (and no lastDays), defaults to 365 days ago.
+          description: Unix timestamp (seconds) to total from. If omitted (and no lastDays), defaults to 28 days ago.
           required: false
           in: query
           schema:
@@ -2059,11 +2080,13 @@ paths:
             type: string
             enum: [inches]
         - name: acres
-          description: Field size in acres. Required when unit=inches; ignored otherwise.
+          description: Field size in acres. Required when unit=inches; ignored otherwise. Must be positive.
           required: false
           in: query
           schema:
             type: number
+            minimum: 0
+            exclusiveMinimum: true
           example: 12.5
         - name: groupBy
           description: Return per-period subtotals in addition to the grand total.
@@ -2073,15 +2096,25 @@ paths:
             type: string
             enum: [month, year]
         - name: decimalPlaces
-          description: Decimal places for returned totals (default 6).
+          description: Decimal places for returned totals, including `data.duration.totals` (default 6).
           required: false
           in: query
           schema:
             type: integer
+            minimum: 0
+            maximum: 15
             default: 6
       responses:
         "200":
           description: Successful response
+          headers:
+            Cache-Control:
+              description: >-
+                A fully-closed historical window can never change, so it is returned
+                as `private, max-age=86400`. A window running up to now is
+                `no-store`.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -2095,6 +2128,8 @@ paths:
                     example: 7F6BC2
                   port:
                     type: string
+                    nullable: true
+                    description: The port that was totalled, or null when every flow port was.
                     example: A1
                   from:
                     type: integer
@@ -2134,6 +2169,45 @@ paths:
                       method:
                         type: string
                         example: sum
+                      duration:
+                        type: object
+                        description: >-
+                          How long the totalled window was. Describes the REQUESTED
+                          window, not the span between the first and last reading in
+                          it, so it is the correct denominator for an average rate.
+                        properties:
+                          totals:
+                            type: object
+                            description: The same duration expressed in each unit, rounded to `decimalPlaces`.
+                            properties:
+                              seconds:
+                                type: integer
+                                example: 2419200
+                              minutes:
+                                type: number
+                                example: 40320
+                              hours:
+                                type: number
+                                example: 672
+                              days:
+                                type: number
+                                example: 28
+                          breakdown:
+                            type: object
+                            description: The same duration split into whole units.
+                            properties:
+                              days:
+                                type: integer
+                                example: 28
+                              hours:
+                                type: integer
+                                example: 0
+                              minutes:
+                                type: integer
+                                example: 0
+                              seconds:
+                                type: integer
+                                example: 0
                       acres:
                         type: number
                         description: Echoed only when unit=inches.
@@ -2144,7 +2218,11 @@ paths:
                         example: month
                       buckets:
                         type: array
-                        description: Present only when groupBy is set; per-period subtotals.
+                        description: >-
+                          Present only when groupBy is set; per-period subtotals. For a
+                          single port these are that port's buckets; when every port was
+                          totalled they are merged across ports, and each port's own
+                          buckets appear under `ports[].buckets`.
                         items:
                           type: object
                           properties:
@@ -2158,6 +2236,46 @@ paths:
                             numberOfReadings:
                               type: integer
                               example: 168
+                      ports:
+                        type: array
+                        description: >-
+                          Present only when `port` was omitted — the per-port breakdown
+                          of `total`, in port order. Ports with no flow sensor configured
+                          are not listed.
+                        items:
+                          type: object
+                          properties:
+                            port:
+                              type: string
+                              example: A1
+                            total:
+                              type: number
+                              description: This port's total, in the same unit as `data.total`.
+                              example: 41022.10
+                            numberOfReadings:
+                              type: integer
+                              example: 1204
+                            firstReadingAt:
+                              type: integer
+                              nullable: true
+                              description: Unix seconds of this port's earliest reading in range.
+                            lastReadingAt:
+                              type: integer
+                              nullable: true
+                              description: Unix seconds of this port's latest reading in range.
+                            buckets:
+                              type: array
+                              description: This port's per-period subtotals; present only when groupBy is set.
+                              items:
+                                type: object
+                                properties:
+                                  period:
+                                    type: string
+                                    format: date-time
+                                  total:
+                                    type: number
+                                  numberOfReadings:
+                                    type: integer
         "400":
           description: "Invalid parameters — e.g. non-flow sensor port, invalid unitId, or missing acres when unit=inches"
         "401":

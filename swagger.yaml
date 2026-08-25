@@ -7,10 +7,12 @@ info:
     API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
 
     Two API servers are available:
+    - **Express API** (ioag-prod) — the current Express-based API, selected by default
     - **Legacy API** (Azure Functions) — the original AtCreate API
-    - **Express API** (ioag-prod) — the newer Express-based API with additional features
 
-    Most endpoints are available on both servers. Endpoints exclusive to one server are marked accordingly.
+    Most endpoints are available on both servers. Endpoints exclusive to one server are marked
+    accordingly — note that everything added since the move, including the session and API key
+    endpoints, is Express API only.
 
     ## Authentication
     Most endpoints require a JWT bearer token obtained via `POST /login`. Include the token in the `Authorization` header as `Bearer <token>`.
@@ -47,10 +49,13 @@ info:
     key embedded in one is extractable by anyone who downloads it.
 
 servers:
+  # First entry is the default selection in Swagger UI. The Express API is the
+  # current platform and the only one carrying the session and API key
+  # endpoints, so it is what a reader should be trying by default.
+  - url: https://ioag-prod-api.azurewebsites.net/api/
+    description: Express API (ioag-prod) — current
   - url: https://atcreate-api.azurewebsites.net/api/
     description: Legacy API (Azure Functions)
-  - url: https://ioag-prod-api.azurewebsites.net/api/
-    description: Express API (ioag-prod)
 
 tags:
   - name: Authentication

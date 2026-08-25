@@ -2073,7 +2073,10 @@ paths:
             enum: [1, 2, 3, 65, 66]
             default: 2
         - name: unit
-          description: Set to `inches` to return depth over a field instead of a volume. Requires `acres`.
+          description: >-
+            Set to `inches` to return depth over a field instead of a volume; requires
+            `acres`. Matched case-insensitively. Any other value is IGNORED rather than
+            rejected — you get a volume back, not an error — so a typo here fails quietly.
           required: false
           in: query
           schema:

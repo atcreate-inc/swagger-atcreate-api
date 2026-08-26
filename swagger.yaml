@@ -2,7 +2,7 @@
 openapi: 3.0.0
 info:
   title: AtCreate API
-  version: 2.2.1
+  version: 2.3.0
   description: |
     API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
 
@@ -1993,15 +1993,21 @@ paths:
 
         **`sigfoxId` is the only required parameter.**
 
-        `port` is optional and decides the shape of the answer:
+        `port` is optional and decides **what is totalled — never the shape of
+        the answer**. The response body has the same keys either way, so you do
+        not have to remember which request you made to know how to read it:
 
-        * **`port` given** — totals that one sensor. Response is the
-          single-port shape, with `port` echoed back.
+        * **`port` given** — totals that one sensor. `data.total` is that
+          port's volume, `data.ports[]` has exactly one entry for it, and the
+          top-level `port` echoes it back.
         * **`port` omitted** — totals *every* flow sensor configured on the
           device. `data.total` is the combined volume across those ports,
-          `data.ports[]` breaks it down per port, and the top-level `port` is
+          `data.ports[]` has one entry per port, and the top-level `port` is
           `null`. Summing across ports is well defined because every port is
           totalled in base m³ before the display conversion is applied.
+
+        The top-level `port` field is the only thing that differs structurally,
+        and it is the field to read if you need to tell the two cases apart.
 
         Only flow sensors are supported (DEMPaddleWheel, Badgermeter220BR,
         BadgermeterSDI). Requesting a non-flow port returns 400; when `port` is
@@ -2034,9 +2040,10 @@ paths:
           example: 7F6BC2
         - name: port
           description: >-
-            Sensor port to total. Omit to total every flow port configured on the
-            device, which adds `data.ports[]` to the response and sets the
-            top-level `port` to null.
+            Sensor port to total. Given, `data.ports[]` holds just this port.
+            Omit to total every flow port configured on the device, which fills
+            `data.ports[]` with one entry per port and sets the top-level `port`
+            to null. The response keys are the same either way.
           required: false
           in: query
           schema:
@@ -2142,6 +2149,19 @@ paths:
                     description: Resolved window end (Unix seconds)
                   data:
                     type: object
+                    # Declared explicitly so generated clients type these as
+                    # non-optional: every one of them is returned on every
+                    # successful call, whether or not `port` was given. Only
+                    # `acres`, `groupBy` and `buckets` depend on the request.
+                    required:
+                      - total
+                      - unit
+                      - numberOfReadings
+                      - firstReadingAt
+                      - lastReadingAt
+                      - method
+                      - duration
+                      - ports
                     properties:
                       total:
                         type: number
@@ -2222,10 +2242,10 @@ paths:
                       buckets:
                         type: array
                         description: >-
-                          Present only when groupBy is set; per-period subtotals. For a
-                          single port these are that port's buckets; when every port was
-                          totalled they are merged across ports, and each port's own
-                          buckets appear under `ports[].buckets`.
+                          Present only when groupBy is set; per-period subtotals. Always
+                          the flat series for whatever was totalled — one port's own
+                          buckets, or every port's merged. The per-port split always
+                          appears under `ports[].buckets`.
                         items:
                           type: object
                           properties:
@@ -2242,9 +2262,10 @@ paths:
                       ports:
                         type: array
                         description: >-
-                          Present only when `port` was omitted — the per-port breakdown
-                          of `total`, in port order. Ports with no flow sensor configured
-                          are not listed.
+                          Always present — the per-port breakdown of `total`, in port
+                          order. A single-port request returns exactly one entry, for the
+                          port asked for. Ports with no flow sensor configured are not
+                          listed.
                         items:
                           type: object
                           properties:
@@ -2268,7 +2289,7 @@ paths:
                               description: Unix seconds of this port's latest reading in range.
                             buckets:
                               type: array
-                              description: This port's per-period subtotals; present only when groupBy is set.
+                              description: This port's per-period subtotals; present whenever groupBy is set.
                               items:
                                 type: object
                                 properties:

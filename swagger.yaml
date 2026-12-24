@@ -1887,6 +1887,9 @@ paths:
 
             A device that changed mode within the range returns more than one of these. Water temperature is
             only correct with this set to `true`; otherwise every device uses the standard temperature format.
+
+            It also leaves out humidity and pressure that a weather station sends when its external sensor does
+            not answer (about 0 % and 108 kPa). If none are left, the sensor is returned with no readings.
           required: false
           in: query
           schema:

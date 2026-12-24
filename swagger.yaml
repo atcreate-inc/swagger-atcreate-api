@@ -562,7 +562,16 @@ components:
           type: boolean
         data:
           type: object
-          description: Keyed by sensor port (A1, A2, B1, B2, C1, C2, T0-T3). Each contains metadata and readings.
+          description: |
+            Keyed by `<port>-<unit category>`, e.g. `A1-4` or `T0-3`. Each contains metadata and readings.
+
+            Ports A1, A2, B1, B2, C1 and C2 are configurable sensors. Temperature has two more port names,
+            which are not connectors and have no sensor configuration:
+
+            - `C3`: temperature from an external sensor (Weather Station and Water Quality modes)
+            - `T0`: temperature from the RIC's internal sensor (all other modes)
+
+            `/readings-fast` returns `C3` only with `resolveTemperaturePort=true`. Otherwise, temperature is `T0` on every device.
           additionalProperties:
             type: object
             properties:
@@ -1861,6 +1870,23 @@ paths:
             default: 15
         - name: useStoredSettings
           description: Use the user's stored unit settings for conversion
+          required: false
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: resolveTemperaturePort
+          description: |
+            Name temperature by its source, using the device's mode at the time of each reading:
+
+            | Device mode | Key | `metadata.displayName` |
+            |---|---|---|
+            | Weather Station | `C3-3` | Temperature |
+            | Water Quality | `C3-27` | Water Temperature |
+            | All others | `T0-3` | Internal RIC Temperature |
+
+            A device that changed mode within the range returns more than one of these. Water temperature is
+            only correct with this set to `true`; otherwise every device uses the standard temperature format.
           required: false
           in: query
           schema:

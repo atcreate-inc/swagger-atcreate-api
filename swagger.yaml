@@ -2,7 +2,7 @@
 openapi: 3.0.0
 info:
   title: AtCreate API
-  version: 2.3.0
+  version: 2.4.0
   description: |
     API documentation for AtCreate IoT RIC device management, sensor data, readings, and alerting.
 
@@ -66,6 +66,10 @@ tags:
     description: User profile management
   - name: Devices
     description: RIC device listing, configuration, and status
+  - name: Signal
+    description: Sigfox link quality (RSSI and base stations) per device and across the fleet
+  - name: Device Dumps
+    description: Upload a RIC's own transmit log, read off the device in the field, to recover messages the network never delivered
   - name: Sensor Configuration
     description: Sensor settings, position, depth, thresholds, and alerts
   - name: Readings
@@ -828,6 +832,222 @@ components:
         longitude:
           type: number
 
+
+    SignalQuality:
+      type: string
+      enum: [unknown, critical, weak, fair, good]
+      description: |
+        Coarse banding of the link margin (median RSSI above the -142 dBm Sigfox floor):
+
+        | Band | Margin |
+        |---|---|
+        | `critical` | under 4 dB |
+        | `weak` | 4 to under 10 dB |
+        | `fair` | 10 to under 16 dB, **or any margin with only one base station** |
+        | `good` | 16 dB or more, heard by two or more base stations |
+        | `unknown` | no RSSI in the window |
+
+        A single base station caps a device at `fair`: there is no fallback when that one path fades.
+
+    SignalSample:
+      type: object
+      description: One uplink's link quality, as reported by the Sigfox callback.
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: The message's Sigfox time (UTC).
+        seqNum:
+          type: integer
+          description: Sigfox sequence number (0-4095, wraps).
+        station:
+          type: string
+          nullable: true
+          description: The base station Sigfox delivered this message through (not every station that heard it).
+          example: 12E25
+        rssi:
+          type: number
+          nullable: true
+          description: Received signal strength, dBm.
+          example: -118
+        snr:
+          type: number
+          nullable: true
+          description: Always null at present - the Sigfox callback does not provide it.
+        msgTypeByte:
+          type: string
+          nullable: true
+          description: "Message type: `04` test, `05` SNTS, `06` reading, `07`-`0B` device config, `0C` sensor config."
+          example: "06"
+
+    SignalSummary:
+      type: object
+      properties:
+        sampleCount:
+          type: integer
+        rssiMin:
+          type: number
+          nullable: true
+        rssiMedian:
+          type: number
+          nullable: true
+        rssiMax:
+          type: number
+          nullable: true
+        marginDb:
+          type: number
+          nullable: true
+          description: Median RSSI minus -142 dBm - the headroom that actually matters.
+        snrMedian:
+          type: number
+          nullable: true
+        stations:
+          type: array
+          items:
+            type: string
+          description: Every base station that delivered a message from this device in the window.
+        firstAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastAt:
+          type: string
+          format: date-time
+          nullable: true
+        quality:
+          $ref: '#/components/schemas/SignalQuality'
+
+    SignalDayStation:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 12E25
+        count:
+          type: integer
+          description: Messages this station carried that day.
+        rssiMedian:
+          type: number
+          nullable: true
+
+    SignalDay:
+      type: object
+      description: One UTC day of a device's signal, aggregated over every message that day.
+      properties:
+        day:
+          type: string
+          format: date
+          description: UTC day, YYYY-MM-DD.
+        sampleCount:
+          type: integer
+        rssiMedian:
+          type: number
+          nullable: true
+        rssiMin:
+          type: number
+          nullable: true
+        rssiMax:
+          type: number
+          nullable: true
+        marginDb:
+          type: number
+          nullable: true
+        stationCount:
+          type: integer
+        quality:
+          $ref: '#/components/schemas/SignalQuality'
+        stations:
+          type: array
+          description: Which base stations carried that day's messages, busiest first.
+          items:
+            $ref: '#/components/schemas/SignalDayStation'
+
+    DeviceSignal:
+      type: object
+      properties:
+        sigfoxId:
+          type: string
+          example: 7F62E5
+        windowDays:
+          type: integer
+          description: The window actually used, after clamping.
+        summary:
+          $ref: '#/components/schemas/SignalSummary'
+        samples:
+          type: array
+          description: Newest first, up to `limit`. Includes every message type, so a test message sent on site appears at once.
+          items:
+            $ref: '#/components/schemas/SignalSample'
+        daily:
+          type: array
+          description: Only when requested with `daily=true`. One entry per UTC day that has samples, oldest first.
+          items:
+            $ref: '#/components/schemas/SignalDay'
+
+    FleetSignalRow:
+      type: object
+      properties:
+        sigfoxId:
+          type: string
+        summary:
+          $ref: '#/components/schemas/SignalSummary'
+
+    DeviceDumpReceipt:
+      type: object
+      description: |
+        The state of one uploaded dump. `summary` is written for the operator who did the upload.
+
+        **Dry run:** recovered messages are found and counted but **not yet added** to the device's
+        history, and the summary says so. Inserting them is a later release.
+      properties:
+        id:
+          type: string
+          description: Dump id. A string because it is a 64-bit integer.
+          example: "7"
+        sigfoxId:
+          type: string
+          example: 7F62E5
+        uploadedAt:
+          type: string
+          format: date-time
+        entryCount:
+          type: integer
+          description: Records in the dump.
+        status:
+          type: string
+          enum: [uploaded, resolving, resolved, failed]
+          description: |
+            `uploaded` - stored, waiting to be checked (normally within 5 minutes).
+            `resolving` - being checked against stored messages.
+            `resolved` - done; `counts` is set.
+            `failed` - could not be checked; `summary` says why.
+        counts:
+          type: object
+          nullable: true
+          description: Set once `status` is `resolved`.
+          properties:
+            matched:
+              type: integer
+              description: Already stored - delivered over the air.
+            missing:
+              type: integer
+              description: Never received, and placed exactly enough to recover.
+            partial:
+              type: integer
+              description: |
+                Of `missing`, how many lack their last 2 payload bytes (an SCHD's C1 low bits and C2):
+                the device download carries 16 of each 32-byte record, and the device's own received
+                messages did not prove what those bytes hold.
+            ambiguous:
+              type: integer
+              description: Could not be placed with certainty, so not recoverable from this dump.
+            quarantined:
+              type: integer
+              description: Disagree with what was stored under the same sequence number; held for review.
+        summary:
+          type: string
+          example: "Checked: 214 missed message(s) can be recovered - not yet added. 34780 were already stored, 6 could not be placed."
+
 security:
   - bearerAuth: []
 
@@ -1512,6 +1732,320 @@ paths:
   # ============================================================
   # Sensor Configuration
   # ============================================================
+  /devices/{sigfoxId}/signal:
+    get:
+      tags: [Signal]
+      summary: Get one device's link quality
+      description: |
+        Recent Sigfox link quality for one RIC: a summary over the window, the latest messages
+        newest first, and optionally a per-day series. Built for the Ricster installer view - a test
+        message sent on site appears in `samples` at once - and for the portal's device chart.
+
+        **Available on Express API only.** Works with a session or an API key. Signal history is kept
+        for 90 days and starts on 2026-09-29, when it was first recorded.
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: sigfoxId
+          in: path
+          required: true
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          schema:
+            type: string
+          example: 7F62E5
+        - name: days
+          in: query
+          required: false
+          description: Window in days. Default 7, clamped to 90.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+          example: 7
+        - name: limit
+          in: query
+          required: false
+          description: Most recent samples to return. Default 50, clamped to 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+          example: 50
+        - name: daily
+          in: query
+          required: false
+          description: Add the per-day series (`daily`). Leave off when polling - it aggregates the whole window.
+          schema:
+            type: boolean
+          example: false
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Signal retrieved
+                  data:
+                    $ref: '#/components/schemas/DeviceSignal'
+        "400":
+          description: "`sigfoxId` is not 1-8 hex characters"
+        "401":
+          description: "Unauthorized: Invalid or missing token or API key"
+        "403":
+          description: "Forbidden: User does not own this device"
+
+  /signal-status:
+    get:
+      tags: [Signal]
+      summary: Get link quality across devices
+      description: |
+        One signal summary per device, for a fleet view. With no `deviceIds`, returns every device
+        the caller can see.
+
+        **Available on Express API only.** Works with a session or an API key.
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: deviceIds
+          in: query
+          required: false
+          description: Comma-separated Sigfox IDs to limit the result to. Every one must be yours, or the request fails with `403` naming the others.
+          schema:
+            type: string
+          example: 7F62E5,7F6427
+        - name: days
+          in: query
+          required: false
+          description: Window in days. Default 7, clamped to 90.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Signal status retrieved
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FleetSignalRow'
+        "401":
+          description: "Unauthorized: Invalid or missing token or API key"
+        "403":
+          description: "Forbidden: one or more requested devices are not yours"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      unauthorizedDevices:
+                        type: array
+                        items:
+                          type: string
+
+  /devices/{sigfoxId}/dumps:
+    post:
+      tags: [Device Dumps]
+      summary: Upload a device dump
+      description: |
+        Upload a RIC's flash records, read off the device over Bluetooth by the Ricster app, so that
+        uplinks the Sigfox network never delivered can be recovered. The upload is stored and
+        acknowledged at once; it is checked against the messages already stored within about 5
+        minutes - poll `GET /devices/{sigfoxId}/dumps/{id}` for the result.
+
+        **Available on Express API only.** Works with a session or a read-write API key (read-only
+        keys are refused). Requires control access to the device: its owner, its partner, a guest
+        with full control, or an admin.
+
+        **Uploading is idempotent.** The same file for the same device returns the original receipt
+        with `200` instead of creating a second dump, so a client can safely retry after a dropped
+        connection.
+
+        **Body format (v1).** Raw bytes, `application/octet-stream`, at most 2 MB. The records are
+        exactly the bytes the device returns, unmodified - the app does no interpretation.
+
+        | Offset | Size | Field |
+        |---|---|---|
+        | 0 | 4 | ASCII `RICD` |
+        | 4 | 1 | Version, `1` |
+        | 5 | 4 | Sigfox device ID, big-endian (`0x007F62E5`) - must match `sigfoxId` |
+        | 9 | 4 | Record count N, big-endian |
+        | 13 | 16 x N | Records, oldest first: bytes 0-15 of each flash record as downloaded |
+        | 13+16N | 4 | CRC-32 (IEEE) of every preceding byte, big-endian |
+
+        Each record: byte 0 message type; bytes 1-3 RIC sequence number (24-bit, big-endian);
+        bytes 4-6 device time (24-bit, big-endian, minutes since 2018-01-01 UTC); bytes 7-15 the
+        first 9 data bytes (for SNTS the record is the whole packet). The backend derives each
+        record's Sigfox sequence number as `(RIC Seq - offset) mod 4096`, measuring the device's
+        offset from records it also received over the air.
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: sigfoxId
+          in: path
+          required: true
+          description: "RIC's Sigfox ID. Must match the ID inside the file."
+          schema:
+            type: string
+          example: 7F62E5
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Dump stored; checking has not started yet.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Dump uploaded
+                  data:
+                    $ref: '#/components/schemas/DeviceDumpReceipt'
+        "200":
+          description: This exact file was already uploaded for this device; its original receipt.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Dump already uploaded
+                  data:
+                    $ref: '#/components/schemas/DeviceDumpReceipt'
+        "400":
+          description: |
+            The file is not a usable dump. `error` is written to be shown to the operator, e.g.
+            "The dump is incomplete - read it from the device again",
+            "The dump was damaged in transfer - upload it again", or
+            "This dump is from device 7F6427, not 7F62E5".
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "401":
+          description: "Unauthorized: Invalid or missing token or API key"
+        "403":
+          description: No control access to this device, or a read-only API key.
+        "413":
+          description: Larger than 2 MB.
+        "415":
+          description: Body was not sent as `application/octet-stream`.
+    get:
+      tags: [Device Dumps]
+      summary: List a device's dumps
+      description: |
+        This device's 20 most recent uploads, newest first, each as a receipt.
+
+        **Available on Express API only.** Requires control access to the device.
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: sigfoxId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: 7F62E5
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Dumps retrieved
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeviceDumpReceipt'
+        "401":
+          description: "Unauthorized: Invalid or missing token or API key"
+        "403":
+          description: No control access to this device.
+
+  /devices/{sigfoxId}/dumps/{id}:
+    get:
+      tags: [Device Dumps]
+      summary: Get one dump's receipt
+      description: |
+        The current state of one upload. Poll after uploading until `status` is `resolved` or
+        `failed`; checking normally finishes within 5 minutes.
+
+        **Available on Express API only.** Requires control access to the device. A dump is only
+        found under the device it was uploaded for.
+      security:
+        - bearerAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: sigfoxId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: 7F62E5
+        - name: id
+          in: path
+          required: true
+          description: Dump id from the upload's receipt.
+          schema:
+            type: string
+          example: "7"
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Dump retrieved
+                  data:
+                    $ref: '#/components/schemas/DeviceDumpReceipt'
+        "400":
+          description: "`id` is not a number"
+        "401":
+          description: "Unauthorized: Invalid or missing token or API key"
+        "403":
+          description: No control access to this device.
+        "404":
+          description: No such dump for this device.
+
   /sensor-configs:
     get:
       tags: [Sensor Configuration]

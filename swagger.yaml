@@ -1406,6 +1406,50 @@ paths:
         "403":
           description: "Forbidden: User does not own this device"
 
+  /last-reading:
+    get:
+      tags: [Devices]
+      summary: Get when a device last sent readings
+      description: |
+        Returns the time of a device's most recent readings, however long ago they were. Use it to find the period to
+        request from `/readings-fast` for a device that is no longer reporting.
+
+        **Available on Express API only.**
+      servers:
+        - url: https://ioag-prod-api.azurewebsites.net/api/
+          description: Express API (ioag-prod)
+      parameters:
+        - name: sigfoxId
+          description: "RIC's Sigfox ID. Obtain from `GET /devices`."
+          required: true
+          in: query
+          schema:
+            type: string
+          example: 7F64BE
+      responses:
+        "200":
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sigfoxId:
+                    type: string
+                  timestamp:
+                    type: integer
+                    nullable: true
+                    description: Unix timestamp in seconds, or `null` if the device has never sent readings
+              example:
+                sigfoxId: 7F64BE
+                timestamp: 1721145720
+        "401":
+          description: "Unauthorized: Invalid or missing JWT token"
+        "403":
+          description: "Forbidden: User does not own device"
+        "404":
+          description: Device not found
+
   /devices-status:
     get:
       tags: [Devices]
